@@ -1,1 +1,257 @@
+# copiolt code
+"""
+import csv
+import io
+import re
+import sqlite3
+from collections import Counter
+from contextlib import asynccontextmanager, closing
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Response
+from pydantic import BaseModel, Field
+
+# These files are created or read in the folder where you start the server.
+DB_PATH = Path("incidents.db")
+LOG_PATH = Path("app.log")
+
+
+def initialize_database():
+    """Create the incidents table if it doesn't already exist."""
+    with closing(sqlite3.connect(DB_PATH)) as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS incidents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                app TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT NOT NULL
+            )
+            """
+        )
+        connection.commit()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_database()
+    yield
+
+
+app = FastAPI(title="AppHealth Monitor", lifespan=lifespan)
+
+
+def get_db():
+    """Open a database connection for one request."""
+    connection = sqlite3.connect(DB_PATH, check_same_thread=False)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+class IncidentInput(BaseModel):
+    app: str = Field(min_length=1, max_length=100)
+    severity: Literal["low", "medium", "high"]
+    status: Literal["open", "investigating", "resolved"]
+
+
+class Incident(IncidentInput):
+    id: int
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/incidents", response_model=Incident, status_code=201)
+def create_incident(
+    incident: IncidentInput, db: sqlite3.Connection = Depends(get_db)
+):
+    cursor = db.execute(
+        "INSERT INTO incidents (app, severity, status) VALUES (?, ?, ?)",
+        (incident.app, incident.severity, incident.status),
+    )
+    db.commit()
+
+    row = db.execute(
+        "SELECT * FROM incidents WHERE id = ?", (cursor.lastrowid,)
+    ).fetchone()
+    return dict(row)
+
+
+@app.get("/incidents", response_model=list[Incident])
+def list_incidents(db: sqlite3.Connection = Depends(get_db)):
+    rows = db.execute("SELECT * FROM incidents ORDER BY id").fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.get("/incidents/{incident_id}", response_model=Incident)
+def get_incident(incident_id: int, db: sqlite3.Connection = Depends(get_db)):
+    row = db.execute(
+        "SELECT * FROM incidents WHERE id = ?", (incident_id,)
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    return dict(row)
+
+
+@app.put("/incidents/{incident_id}", response_model=Incident)
+def update_incident(
+    incident_id: int,
+    incident: IncidentInput,
+    db: sqlite3.Connection = Depends(get_db),
+):
+    cursor = db.execute(
+        """
+        UPDATE incidents
+        SET app = ?, severity = ?, status = ?
+        WHERE id = ?
+        """,
+        (incident.app, incident.severity, incident.status, incident_id),
+    )
+    db.commit()
+
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    row = db.execute(
+        "SELECT * FROM incidents WHERE id = ?", (incident_id,)
+    ).fetchone()
+    return dict(row)
+
+
+@app.delete("/incidents/{incident_id}", status_code=204)
+def delete_incident(incident_id: int, db: sqlite3.Connection = Depends(get_db)):
+    cursor = db.execute("DELETE FROM incidents WHERE id = ?", (incident_id,))
+    db.commit()
+
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    return Response(status_code=204)
+
+
+@app.get("/logs/summary")
+def summarize_logs():
+    if not LOG_PATH.is_file():
+        raise HTTPException(status_code=404, detail="Log file not found")
+
+    counts = Counter()
+
+    # Expected format: 2026-12-08 13:15:00 ERROR message
+    pattern = re.compile(
+        r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ERROR(?:\s|$)"
+    )
+
+    with LOG_PATH.open(encoding="utf-8") as log_file:
+        for line in log_file:
+            match = pattern.match(line)
+            if not match:
+                continue
+
+            try:
+                timestamp = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                continue
+
+            hour = timestamp.strftime("%Y-%m-%d %H:00")
+            counts[hour] += 1
+
+    return {
+        "errors_by_hour": [
+            {"hour": hour, "count": count}
+            for hour, count in sorted(counts.items())
+        ]
+    }
+
+
+def safe_csv_cell(value: str) -> str:
+    """Prevent spreadsheet applications from treating text as a formula."""
+    if value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+@app.get("/reports/incidents.csv")
+def export_incidents(db: sqlite3.Connection = Depends(get_db)):
+    rows = db.execute("SELECT * FROM incidents ORDER BY id").fetchall()
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["id", "app", "severity", "status"])
+
+    for row in rows:
+        writer.writerow(
+            [row["id"], safe_csv_cell(row["app"]), row["severity"], row["status"]]
+        )
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="incidents.csv"'},
+    )
+"""
+
+# my code spot
+
+
+import csv
+import io
+import re
+import sqlite3
+from collections import Counter
+from contextlib import asynccontextmanager, closing
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from FastAPI import Depends, FastAPI, HTTPException, Response
+from pydantic import BaseModel, Field
+
+
+# These files are created or read in the folder where you start the server.
+db_path = Path('incidents.db')
+log_path = Path('app.log')
+
+
+def initialize_database():
+    """create the incidents table if it doesn't exist."""
+    with closing(sqlite3.connect(db_path)) as Connection:
+        connection.execute(
+            """
+            create table if not exists incidents (
+                id integer primary key autoincrement,
+                app text not null
+                severity text not null
+                )"""
+        )
+        connection.commit()
+
+@asynccontextmanager
+async def lifespan(app: fastapi):
+    initialize_database() 
+    yield
+
+app = fastapi(title= 'apphealth monitor', lifespan=lifespan)
+
+def get_db():
+    """open a database connection for one request."""
+    connection = sqlite3.connect(db_path, check_same_thread=false)
+    connection.row_factory = sqlite3.Row
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+class incidentinput(basemodel):
+    app: str = Field(min_length=1, max_length=100)
+    severity: Literal["low", "medium", "high"]
 
